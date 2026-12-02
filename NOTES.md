@@ -1,5 +1,9 @@
 # Mission T.H.I.N.K. – Windows port workspace
 
+> **Archived development notes.** The test results and to-do lists below
+> describe earlier patch revisions. For current setup and testing status, see
+> the [recomp README](README.md) or the [compatibility patch guide](docs/compatibility-patch.md).
+
 Layout:
 - game/   the game, installed without the setup program: patched SSMWIN32.EXE, SMACKW32.DLL, MISSION.DAT, DATA/ (Mac files removed), config files, Play.bat
 - tools/  patch_exe.py (rebuilds SSMWIN32.EXE from the original), isoread.py (ISO9660 extractor)

@@ -1,157 +1,132 @@
 # Mission: T.H.I.N.K. for Windows
 
-A static recompilation of The Learning Company's *Mission: T.H.I.N.K.* for
-Windows. The build translates the original 32-bit executable to C with
-pcrecomp and compiles it into `thinkrecomp.exe`. The host uses the original
-game data and Smacker DLL from the Windows CD. The build embeds both sizes
-of the retail executable's application icon in `thinkrecomp.exe`.
+A static recompilation of The Learning Company's *Mission: T.H.I.N.K.* for Windows.
+The build uses pcrecomp to translate the original 32-bit game executable into C,
+then compiles it into `thinkrecomp.exe`. The host runs the translated code with
+pcrecomp's `native32` runtime, uses the CD's game data and Smacker DLL, and
+embeds the original application icons.
 
-The recomp starts at **1x** (640×480). The **Window** menu offers **2x**
-(1280×960), **3x** (1920×1440), and **4x** (2560×1920). If a preset is
-larger than your desktop, part of the game extends off-screen. The menu
-stays in reach so you can switch back. At each size, the 4:3 picture fills
-the window and clicks track the image.
-Testing with the version 1.0 Windows CD verified the title image and the
-**New Player** and **Cancel** buttons on the sign-in screen at 1x and 2x.
-A player completed the first strategy game without issues on the
-earlier fullscreen build. A full playthrough remains unverified.
-For the retail executable with browser help, see the
-[compatibility patch](#compatibility-patch).
+**Already built it?** Double-click `build\run\Release\thinkrecomp.exe`, or run
+the following from the repository root. Keep the executable with the other files
+in its Release folder.
 
-> **You need your own copy of the Windows CD.** Both builds use the original
-> version 1.0 of `SSMWIN32.EXE`. The game files and the C generated from your
-> copy stay on your machine.
+```powershell
+.\build\run\Release\thinkrecomp.exe
+```
 
-## Build the recomp (Windows)
+## What you need
 
-Use a Developer PowerShell for Visual Studio 2022 with the x86 C++ build
-tools, a Windows SDK, CMake 3.26 or newer, Git, and Python 3.10 or newer.
-Run these commands from the repository root with the extracted CD or
-mounted disc available. The examples use `..\think-cd`.
+- Your own **version 1.0 Windows CD**, mounted or extracted. Point the build at
+  the folder containing `SSMWIN32.EXE`, `SMACKW32.DLL`, `MISSION.DAT`,
+  `LICENSE.TXT`, and the complete `DATA\` directory. The examples use a folder
+  named `think-cd` next to the repository.
+- **Visual Studio 2022 or Build Tools 2022** with the **Desktop development with C++**
+  workload, MSVC x86 build tools, and a Windows SDK with the resource compiler.
+- **CMake 3.26 or newer**, Git, and Python 3.10 or newer with pip. Run the setup
+  commands in **Developer PowerShell for VS 2022** with `cmake`, `ctest`, and
+  `git` on your path. The examples use the Windows Python launcher (`py -3`).
 
-1. Get the pinned pcrecomp checkout and install the disassembler in a local
-   Python environment.
+## Build from source
+
+1. Clone the project and enter its folder. If you already have the repository,
+   open Developer PowerShell in its root and continue with step 2.
+
+   ```powershell
+   git clone https://github.com/FlapjackRetro/mission-think-recomp.git
+   cd mission-think-recomp
+   ```
+
+2. Get the pcrecomp revision the build expects. You can reuse an existing
+   checkout at this commit.
 
    ```powershell
    git clone --no-checkout https://github.com/sp00nznet/pcrecomp.git ..\pcrecomp
    git -C ..\pcrecomp checkout --detach d1790149efe5e0608374c0e65b78893d0f26d6cc
-   py -3 -m venv build\venv
-   .\build\venv\Scripts\python.exe -m pip install capstone==5.0.9
    ```
 
-   An existing clean checkout at that revision also works. To use a checkout
-   elsewhere, add `"-DPCRECOMP_DIR=C:\path\to\pcrecomp"` when configuring.
-
-2. Configure for **Win32** and build. Replace the disc path if needed.
+3. Install the disassembler in a local Python environment. Use the same
+   interpreter for CMake so the build can find Capstone.
 
    ```powershell
+   py -3 -m venv build\venv
    $python = (Resolve-Path .\build\venv\Scripts\python.exe).Path
-   cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 "-DPython3_EXECUTABLE=$python" "-DDISC_DIR=../think-cd"
+   & $python -m pip install capstone==5.0.9
+   ```
+
+4. Configure a **Win32** build and compile the Release version. Set `$disc`
+   to the root of your CD or extracted folder. For example, use `'D:/'` for
+   a CD mounted as drive D. If pcrecomp is elsewhere, add
+   `"-DPCRECOMP_DIR=C:/path/to/pcrecomp"` to the configure command.
+
+   ```powershell
+   $disc = (Resolve-Path ..\think-cd).Path
+   cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 "-DPython3_EXECUTABLE=$python" "-DDISC_DIR=$disc"
    cmake --build build --config Release
    ```
 
-   The build checks the retail executable's SHA-256, generates eight C
-   source files and their dispatch table in `build\gen`, then stages the host
-   and its game files in `build\run\Release`. The Windows host uses
-   pcrecomp's `native32` runtime to call Windows APIs and the disc's Smacker DLL.
+   The build checks the retail executable and toolchain pins, generates the C
+   sources in `build\gen`, and puts the playable folder in `build\run\Release`.
+   To rebuild after pulling changes, close the game and rerun the build command.
 
-3. Verify startup, then run the host to continue beyond the checkpoint.
+5. Run the startup test, then start the game.
 
    ```powershell
    ctest --test-dir build -C Release --output-on-failure
    .\build\run\Release\thinkrecomp.exe
    ```
 
-   On a true-color desktop, the game may ask whether to show its 256-color
-   reminder again. Answer the prompt to continue to the splash and title.
+   The test exits after the translated startup code passes the game's memory
+   and free-disk checks. Launching the executable without flags continues into
+   the game. If the game asks whether to show its 256-color reminder again,
+   answer the dialog to continue to the title screen.
 
-### What the startup test verifies
+## Window controls and saves
 
-The test traces the translated PE entry, the Borland array constructor,
-`WinMain`, and both capacity checks. It stops when the game proceeds past
-its 6,000,000-byte virtual-memory minimum and 10 MiB free-disk minimum.
-The host caps large capacity reports at what the game's signed 32-bit
-arithmetic can represent. The game still checks the actual amount when
-memory or disk space is low.
+Drag the title bar to move the window. Use the **Window** menu to change the
+size of the 4:3 play area. The game starts at **1x** each time.
 
-To save the same trace beside the host, run the following command. Use
-`--verify-startup` in place of `--verify-capacity` to stop earlier at
-`WinMain`.
+| Window menu | Play area |
+| --- | --- |
+| 1x | 640×480 |
+| 2x | 1280×960 |
+| 3x | 1920×1440 |
+| 4x | 2560×1920 |
+
+The picture fills the play area, and mouse coordinates scale with it. You can
+select 3x and 4x even if part of the image extends off-screen. The Window
+menu stays in reach so you can switch back.
+
+Progress is stored in `build\run\Release\MISSION.DAT`. Rebuilding preserves
+that file. Back it up before deleting the build directory or replacing the
+playable folder.
+
+## Supported disc and verification
+
+The supported `SSMWIN32.EXE` is **1,617,607 bytes** with SHA-256
+`5e6a08f7306e70d7fb9298bceed854382bcbae052548312d3375ef61791b52d1`.
+If the build rejects your copy, check the executable on the original disc.
+
+```powershell
+Get-FileHash -Algorithm SHA256 (Join-Path $disc 'SSMWIN32.EXE')
+```
+
+To record the translated calls through the capacity checks, close the game
+and run the command below. It writes `startup-trace.txt` beside
+`thinkrecomp.exe`. Use `--verify-startup` in place of `--verify-capacity`
+to stop earlier at `WinMain`.
 
 ```powershell
 .\build\run\Release\thinkrecomp.exe --verify-capacity --calltrace startup-trace.txt
 ```
 
+Windows CD testing verified the title screen, moving the window at 1x through
+4x, and clicking the **New Player** and **Cancel** sign-in controls at 1x and
+2x. A player completed the first strategy game on the earlier fullscreen
+build. A full playthrough remains unverified.
+
 ## Compatibility patch
 
-The patch build runs the retail Windows executable with selectable window
-sizes, portable settings, and HTML help.
-
-You'll need Python 3 with Pillow to build the game folder. From PowerShell in
-the repository root, install Pillow with `py -3 -m pip install Pillow`.
-
-1. Prepare an ISO image of your disc. If you already have an ISO, use its path
-   in step 2. If you have the disc files in a folder such as `..\think-cd`,
-   create the image from that folder. It should contain `SSMWIN32.EXE` and
-   `DATA\` at the top level.
-
-   ```powershell
-   tar.exe -c --format iso9660 -f .\MISSION_CD.iso -C ..\think-cd .
-   ```
-
-2. Build a fresh game folder. This copies the Windows game files, patches the
-   executable, and converts the three help books to HTML.
-
-   ```powershell
-   py -3 .\tools\build_game.py .\MISSION_CD.iso .\game
-   ```
-
-3. Launch the game and pick a window size.
-
-   ```powershell
-   .\game\Play.bat
-   ```
-
-For later sessions, double-click `Play.bat` in the game folder. The launcher
-sets the working directory so the game can find its data and settings.
-
-### Window size and help
-
-The startup dialog offers 640×480 (the original resolution), 800×600,
-1024×768, 1280×960, and 1600×1200. It remembers your last choice. To always
-start at 1280×960, set these values in the game folder's `tlc.ini`:
-
-```ini
-[Display]
-Width=1280
-Ask=0
-```
-
-Set `Ask=1` to show the dialog again. In-game help opens the Contents page
-of the relevant book. You can also open `mission.htm`, `twoplay.htm`, or
-`credits.htm` directly from `game\DATA\WIN\`.
-
-## Supported version
-
-Both builds target `SSMWIN32.EXE` from the Windows CD, version 1.0
-(1,617,607 bytes). To identify your copy, run
-`Get-FileHash ..\think-cd\SSMWIN32.EXE` in PowerShell and compare the SHA-256
-with the first row below. The patch builder prints both hashes.
-
-| File | SHA-256 |
-| --- | --- |
-| Original executable | `5e6a08f7306e70d7fb9298bceed854382bcbae052548312d3375ef61791b52d1` |
-| Patched executable | `fce713fa6d4a6dc798e9740a91234d172cb23e911b9321d372b09986889e0d17` |
-
-## Compatibility patch testing
-
-The patch build has been verified from the Windows CD files. Earlier Windows 11
-testing confirmed that the splash screen, title card, and intro fill the
-window at 1280×960 and that buttons respond to hover across the window.
-A full playthrough is still unverified.
-
-If the game asks for the CD, start it with `Play.bat`. If the prompt persists,
-set `CDDrive` in the game folder's `SSMWINCD.INI` to the full path of the
-copied `DATA` folder.
-
-The original README is preserved in [the patch development notes](NOTES.md).
+The project also includes a patch for the retail `SSMWIN32.EXE` with a startup
+size picker and browser-based help. To build and launch that version, follow
+the [compatibility patch guide](docs/compatibility-patch.md). The original
+README is preserved in the [archived patch development notes](NOTES.md).

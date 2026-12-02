@@ -20,5 +20,5 @@
       "link": "https://github.com/FlapjackRetro"
     }
   ],
-  "notes": "The recomp starts at 640×480. Testing with the version 1.0 Windows CD verified the Window menu presets from 1x through 4x and the sign-in buttons at 1x and 2x. A player completed the first strategy game without issues on the earlier fullscreen build. A full playthrough remains unverified."
+  "notes": "The recomp starts at 640×480. Testing with the version 1.0 Windows CD verified the title screen, the Window menu presets and title-bar dragging at 1x through 4x, and the sign-in buttons at 1x and 2x. A player completed the first strategy game without issues on the earlier fullscreen build. A full playthrough remains unverified."
 }

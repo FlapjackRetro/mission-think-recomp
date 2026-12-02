@@ -1,0 +1,24 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Mission: T.H.I.N.K.",
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "original": {
+    "revision": "1.0",
+    "sha1": "7944c6807438bb7c5c1321810e60eb15ae7a82cf"
+  },
+  "project": "Mission: T.H.I.N.K. for Windows",
+  "status": "in-progress",
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": "Pcrecomp",
+  "approach": "Static recompilation of the retail SSMWIN32.EXE to C with pcrecomp. A 32-bit Windows host runs the translated code with native32.",
+  "maintainers": [
+    {
+      "name": "FlapjackRetro",
+      "link": "https://github.com/FlapjackRetro"
+    }
+  ],
+  "notes": "The recomp starts at 640×480. Testing with the version 1.0 Windows CD verified the Window menu presets from 1x through 4x and the sign-in buttons at 1x and 2x. A player completed the first strategy game without issues on the earlier fullscreen build. A full playthrough remains unverified."
+}

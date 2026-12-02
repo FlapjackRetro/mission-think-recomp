@@ -1,66 +1,157 @@
-# Mission T.H.I.N.K. – Windows port workspace
+# Mission: T.H.I.N.K. for Windows
 
-Layout:
-- game/   the game, installed without the setup program: patched SSMWIN32.EXE, SMACKW32.DLL, MISSION.DAT, DATA/ (Mac files removed), config files, Play.bat
-- tools/  patch_exe.py (rebuilds SSMWIN32.EXE from the original), isoread.py (ISO9660 extractor)
+A static recompilation of The Learning Company's *Mission: T.H.I.N.K.* for
+Windows. The build translates the original 32-bit executable to C with
+pcrecomp and compiles it into `thinkrecomp.exe`. The host uses the original
+game data and Smacker DLL from the Windows CD. The build embeds both sizes
+of the retail executable's application icon in `thinkrecomp.exe`.
 
-Config is portable (no installer, no admin, nothing in C:\Windows):
-- Patch 2 changes the exe's two "tlcapps.ini" strings to ".\tlc.ini" (path => relative to current dir).
-- game/tlc.ini      [Mission: T.H.I.N.K.] Path=SSMWIN32.EXE   -> program dir = "" (cwd), MISSION.DAT in cwd
-- game/SSMWINCD.INI [Mission: T.H.I.N.K.] CDDrive=.\DATA     -> data folder
-- Start the game with its folder as the current directory (Play.bat or a shortcut with "Start in").
+The recomp starts at **1x** (640×480). The **Window** menu offers **2x**
+(1280×960), **3x** (1920×1440), and **4x** (2560×1920). If a preset is
+larger than your desktop, part of the game extends off-screen. The menu
+stays in reach so you can switch back. At each size, the 4:3 picture fills
+the window and clicks track the image.
+Testing with the version 1.0 Windows CD verified the title image and the
+**New Player** and **Cancel** buttons on the sign-in screen at 1x and 2x.
+A player completed the first strategy game without issues on the
+earlier fullscreen build. A full playthrough remains unverified.
+For the retail executable with browser help, see the
+[compatibility patch](#compatibility-patch).
 
-UNTESTED on Windows. Unverified assumption: the resource resolver (FUN_004a9add) accepts the relative
-data path ".\DATA\". If "insert the CD" appears, set CDDrive to an absolute path in SSMWINCD.INI.
-Exe patches: (1) 0x1c824 7D->EB free-space check; (2) 0xDCC1E and 0xDCC94 tlcapps.ini -> .\tlc.ini
-Still to do: WinHelp (.HLP) replacement, sound-device check, palette/256-colour behaviour, test on Win11.
+> **You need your own copy of the Windows CD.** Both builds use the original
+> version 1.0 of `SSMWIN32.EXE`. The game files and the C generated from your
+> copy stay on your machine.
 
-## Help system (patch 3)
-WinHelp (.HLP) no longer exists on Windows 10/11. The game's only call is `WinHelpA` via thunk VA 0x4d03ef
-(callers: FUN_00423f31, passing "WIN\mission.hlp" / "WIN\twoplay.hlp" / "WIN\credits.hlp" with
-HELP_PARTIALKEY("Contents") or HELP_CONTEXT(n)).
-- tools/hlp2html.py converts each .HLP to DATA/WIN/<name>.htm (+ DATA/WIN/helpimg/*.png). Own parser for the
-  uncompressed WinHelp 3.1 format (internal dir, |TOPIC records, |FONT, |CONTEXT, MRB/SHG bitmaps with hotspots).
-- tools/winhelp_shim.asm (122 bytes, in the 152-byte zero tail of CODE at VA 0x4d0568) replaces WinHelpA:
-  ".hlp" -> ".htm" in the caller's path buffer, then ShellExecuteA (loaded via LoadLibrary/GetProcAddress).
-  HELP_QUIT is ignored; HELP_CONTEXT ids are not honoured (every call opens the file's Contents topic).
-- Topic link targets: |CONTEXT value order == topic order (rank), so hash -> topic = rank of its context value.
-Untested in the real game.
+## Build the recomp (Windows)
 
-## Fixed 2x window (patch 4)
+Use a Developer PowerShell for Visual Studio 2022 with the x86 C++ build
+tools, a Windows SDK, CMake 3.26 or newer, Git, and Python 3.10 or newer.
+Run these commands from the repository root with the extracted CD or
+mounted disc available. The examples use `..\think-cd`.
 
-The game is virtualised to its native 640x480 world and shown at 2x (1280x960 client area, normal captioned window,
-not resizable yet). A new `.mtk` PE section (`tools/window_patch.asm`, embedded in `tools/patch_exe.py`) holds shims that
-scale child-window creation/moves by 2, scale client coordinates back to 640x480 (GetClientRect, ScreenToClient,
-ClientToScreen, MapWindowPoints), stretch BitBlt/StretchDIBits aimed at window DCs by 2, and halve mouse coordinates.
-A freely resizable window is a later step.
+1. Get the pinned pcrecomp checkout and install the disassembler in a local
+   Python environment.
 
-Clip regions and invalidation rects are virtual too. The engine clips every window blit with `SelectClipRgn` using a
-region in 640x480 units (e.g. `0,0,641,481` for a full repaint) and invalidates with a virtual rect from the hooked
-`GetClientRect`. Unscaled, Windows treats these as real pixels, so each 2x-stretched blit was cropped to the top-left
-640x480 - the opening splash (starfield / "The Learning Company" logo) showed up unscaled in the corner while later
-screens looked fine. Two more shims fix it: `SelectClipRgn` on a window DC rebuilds the region at 2x
-(`GetRegionData` -> scale -> `ExtCreateRegion`; bounding-box fallback for regions over 3.5 KB), and `InvalidateRect`
-scales its rect. Entries +65 / +70 of the `.mtk` jump table; thunks VA 0x4D036B and 0x4D0173.
-Hotspot hit-tests and cursor changes use a third source of mouse coordinates. Besides the child proc's `lParam` (halved
-by `mouse_hook`) the engine keeps a copy of the pump's current message at 0x513338 and `FUN_004b1762` (the "mouse position"
-getter behind the hover/cursor/click hit-tests, `FUN_004a3246`) reads x/y from that raw `lParam`. Unhalved, hotspots only
-matched while the pointer was in the top-left 640x480 real pixels. `msgpt_fix` (entry +75) halves it at the read
-(hook VA 0x4B17A1).
-Status: verified on Windows 11 (splash, title card and intro fill the client area; button hover works everywhere).
+   ```powershell
+   git clone --no-checkout https://github.com/sp00nznet/pcrecomp.git ..\pcrecomp
+   git -C ..\pcrecomp checkout --detach d1790149efe5e0608374c0e65b78893d0f26d6cc
+   py -3 -m venv build\venv
+   .\build\venv\Scripts\python.exe -m pip install capstone==5.0.9
+   ```
 
-### Selectable window size
-The scale is no longer fixed at 2x. On startup a small dialog (built in memory by the `.mtk` shim, no resources needed) offers
-640x480 (1x), 800x600 (1.25x), 1024x768 (1.6x), 1280x960 (2x) and 1600x1200 (2.5x). The choice is stored in `tlc.ini` next to the
-exe (`[Display] Width=...`) and preselected next time; closing the dialog keeps the saved/default size. `[Display] Ask=0` in
-`tlc.ini` skips the dialog and always uses `Width`. All former `shl/sar 1` scaling is now `up(x) = round(x*Width/640)` /
-`down(x) = x*640/Width`; scaled child rects use `x' = up(x)`, `w' = up(x+w) - up(x)` and blit destinations likewise, so
-neighbouring pieces still tile without gaps at the fractional scales. Blits use nearest-neighbour (COLORONCOLOR), so 1.25x and 1.6x
-have slightly uneven pixel sizes; 1x/2x/2.5x... (2.5x too, as every source pixel maps to 2 or 3 pixels) are the cleanest.
+   An existing clean checkout at that revision also works. To use a checkout
+   elsewhere, add `"-DPCRECOMP_DIR=C:\path\to\pcrecomp"` when configuring.
 
-## Repository contents
-- `tools/`  patch + conversion tools (`build_game.py` builds a ready folder from your own `MISSION_CD.iso`)
-- `config/` portable config files copied next to the game (`tlc.ini`, `SSMWINCD.INI`, `Play.bat`)
-- No game data or executables are committed (copyrighted). Original `SSMWIN32.EXE` sha256
-  `5e6a08f7306e70d7fb9298bceed854382bcbae052548312d3375ef61791b52d1`; patched build is reproducible with `tools/patch_exe.py`.
-- Status: static analysis only, **never run on Windows**. Build script itself is untested end to end.
+2. Configure for **Win32** and build. Replace the disc path if needed.
+
+   ```powershell
+   $python = (Resolve-Path .\build\venv\Scripts\python.exe).Path
+   cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 "-DPython3_EXECUTABLE=$python" "-DDISC_DIR=../think-cd"
+   cmake --build build --config Release
+   ```
+
+   The build checks the retail executable's SHA-256, generates eight C
+   source files and their dispatch table in `build\gen`, then stages the host
+   and its game files in `build\run\Release`. The Windows host uses
+   pcrecomp's `native32` runtime to call Windows APIs and the disc's Smacker DLL.
+
+3. Verify startup, then run the host to continue beyond the checkpoint.
+
+   ```powershell
+   ctest --test-dir build -C Release --output-on-failure
+   .\build\run\Release\thinkrecomp.exe
+   ```
+
+   On a true-color desktop, the game may ask whether to show its 256-color
+   reminder again. Answer the prompt to continue to the splash and title.
+
+### What the startup test verifies
+
+The test traces the translated PE entry, the Borland array constructor,
+`WinMain`, and both capacity checks. It stops when the game proceeds past
+its 6,000,000-byte virtual-memory minimum and 10 MiB free-disk minimum.
+The host caps large capacity reports at what the game's signed 32-bit
+arithmetic can represent. The game still checks the actual amount when
+memory or disk space is low.
+
+To save the same trace beside the host, run the following command. Use
+`--verify-startup` in place of `--verify-capacity` to stop earlier at
+`WinMain`.
+
+```powershell
+.\build\run\Release\thinkrecomp.exe --verify-capacity --calltrace startup-trace.txt
+```
+
+## Compatibility patch
+
+The patch build runs the retail Windows executable with selectable window
+sizes, portable settings, and HTML help.
+
+You'll need Python 3 with Pillow to build the game folder. From PowerShell in
+the repository root, install Pillow with `py -3 -m pip install Pillow`.
+
+1. Prepare an ISO image of your disc. If you already have an ISO, use its path
+   in step 2. If you have the disc files in a folder such as `..\think-cd`,
+   create the image from that folder. It should contain `SSMWIN32.EXE` and
+   `DATA\` at the top level.
+
+   ```powershell
+   tar.exe -c --format iso9660 -f .\MISSION_CD.iso -C ..\think-cd .
+   ```
+
+2. Build a fresh game folder. This copies the Windows game files, patches the
+   executable, and converts the three help books to HTML.
+
+   ```powershell
+   py -3 .\tools\build_game.py .\MISSION_CD.iso .\game
+   ```
+
+3. Launch the game and pick a window size.
+
+   ```powershell
+   .\game\Play.bat
+   ```
+
+For later sessions, double-click `Play.bat` in the game folder. The launcher
+sets the working directory so the game can find its data and settings.
+
+### Window size and help
+
+The startup dialog offers 640×480 (the original resolution), 800×600,
+1024×768, 1280×960, and 1600×1200. It remembers your last choice. To always
+start at 1280×960, set these values in the game folder's `tlc.ini`:
+
+```ini
+[Display]
+Width=1280
+Ask=0
+```
+
+Set `Ask=1` to show the dialog again. In-game help opens the Contents page
+of the relevant book. You can also open `mission.htm`, `twoplay.htm`, or
+`credits.htm` directly from `game\DATA\WIN\`.
+
+## Supported version
+
+Both builds target `SSMWIN32.EXE` from the Windows CD, version 1.0
+(1,617,607 bytes). To identify your copy, run
+`Get-FileHash ..\think-cd\SSMWIN32.EXE` in PowerShell and compare the SHA-256
+with the first row below. The patch builder prints both hashes.
+
+| File | SHA-256 |
+| --- | --- |
+| Original executable | `5e6a08f7306e70d7fb9298bceed854382bcbae052548312d3375ef61791b52d1` |
+| Patched executable | `fce713fa6d4a6dc798e9740a91234d172cb23e911b9321d372b09986889e0d17` |
+
+## Compatibility patch testing
+
+The patch build has been verified from the Windows CD files. Earlier Windows 11
+testing confirmed that the splash screen, title card, and intro fill the
+window at 1280×960 and that buttons respond to hover across the window.
+A full playthrough is still unverified.
+
+If the game asks for the CD, start it with `Play.bat`. If the prompt persists,
+set `CDDrive` in the game folder's `SSMWINCD.INI` to the full path of the
+copied `DATA` folder.
+
+The original README is preserved in [the patch development notes](NOTES.md).

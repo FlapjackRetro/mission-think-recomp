@@ -1,3 +1,4 @@
 game/
+/build/
 *.iso
 __pycache__/
